@@ -2,27 +2,44 @@
 
 set -e
 
-echo "Waiting for Debezium Connect..."
+echo "Waiting for Debezium..."
 
 until curl -s http://debezium:8083/connectors > /dev/null
 do
-  sleep 2
+  echo "Debezium not ready..."
+  sleep 3
 done
 
 echo "Debezium ready"
 
-if curl -s http://debezium:8083/connectors \
-  | grep -q "postgres-connector"
-then
-  echo "Connector already exists"
-else
-  echo "Registering connector..."
+while true
+do
+  if curl -s http://debezium:8083/connectors \
+    | grep -q "postgres-connector"
+  then
+    echo "Connector already exists"
+    exit 0
+  fi
 
-  curl -X POST \
+  echo "Attempting connector registration..."
+
+  RESPONSE=$(curl -s -o /tmp/resp.txt -w "%{http_code}" \
+    -X POST \
     http://debezium:8083/connectors \
     -H "Content-Type: application/json" \
-    -d @/connector.json
+    -d @/connector.json)
+
+  cat /tmp/resp.txt
+
+  if [ "$RESPONSE" = "201" ] || [ "$RESPONSE" = "409" ]
+  then
+    echo
+    echo "Connector registered successfully"
+    exit 0
+  fi
 
   echo
-  echo "Connector registered"
-fi
+  echo "Registration failed. Retrying in 5 seconds..."
+
+  sleep 5
+done

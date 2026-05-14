@@ -137,3 +137,18 @@ services:
     entrypoint: ["/bin/sh", "/register_connector.sh"]
 
     restart: "no"
+
+  auth-service:
+    build:
+      context: ./services/auth-service
+
+    container_name: auth-service
+    ports:
+    - "25000:25000"
+    env_file:
+      - .env
+
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped

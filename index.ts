@@ -1,16 +1,16 @@
 import express, { type Request, type Response } from 'express';
 import cors from 'cors';
 import responseTime from 'response-time';
-
+import cookieParser from 'cookie-parser';
 import {
   httpRequestsTotal,
   httpRequestDuration,
   register,
   startMetricsCollection,
-} from './utils/cpu_metrics';
+} from './services/auth-service/utils/cpu_metrics';
 
 const app = express();
-
+app.use(cookieParser());
 app.use(express.json());
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -78,6 +78,7 @@ app.get(
     });
   }
 );
+
 
 
 const PORT: number = parseInt(
