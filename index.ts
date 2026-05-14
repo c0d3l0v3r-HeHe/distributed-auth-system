@@ -12,8 +12,9 @@ import {
 const app = express();
 
 app.use(express.json());
-app.use(cors());
+const JWT_SECRET = process.env.JWT_SECRET;
 
+app.use('*', cors())
 
 app.use(
   responseTime(
@@ -60,6 +61,7 @@ app.get(
     res.end(await register.metrics());
   }
 );
+
 
 
 app.get('/', (req: Request, res: Response) => {
