@@ -8,4 +8,8 @@ scrape_configs:
 
   - job_name: "backend"
     static_configs:
-      - targets: ["host.docker.internal:25000"]
+      - targets: ["auth-service:25000"]
+
+  - job_name: "profile-service"
+    static_configs:
+      - targets: ["profile-service:25002"]

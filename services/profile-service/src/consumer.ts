@@ -1,55 +1,86 @@
 import mongoose from "mongoose";
 import { Kafka } from "kafkajs";
+import express, { type Request, type Response } from "express";
+
 import Profile from "../schemas/UserProfile.schema";
+import {
+  register,
+  startMetricsCollection,
+} from "../utils/cpu_metrics";
 
+// ─── Kafka ────────────────────────────────────────────────────────────────────
 
-// creates the kafka client instance 
+// creates the kafka client instance
 const kafka = new Kafka({
   clientId: "profile-service",
   brokers: ["kafka:9092"],
 });
-
 
 // creates the subscriber to the kafka message queue
 const consumer = kafka.consumer({
   groupId: "profile-group",
 });
 
+// ─── HTTP server (metrics + profile lookup) ───────────────────────────────────
 
-// async function to start the profile service 
+const app = express();
+app.use(express.json());
+
+// expose prometheus metrics
+app.get("/metrics", async (_req: Request, res: Response) => {
+  res.set("Content-Type", register.contentType);
+  res.end(await register.metrics());
+});
+
+// fetch a profile by email
+app.get("/profile/:email", async (req: Request, res: Response) => {
+  try {
+    const email = req.params.email;
+
+    const profile = await Profile.findOne({ email });
+
+    if (!profile) {
+      res.status(404).json({ error: "Profile not found" });
+      return;
+    }
+
+    res.json(profile);
+  } catch (err) {
+    console.error("[ERROR] Failed to fetch profile", err);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+app.listen(25002, () => {
+  console.log("[Profile Service] HTTP server running on port 25002");
+});
+
+startMetricsCollection();
+
+// ─── Kafka consumer ───────────────────────────────────────────────────────────
+
+// async function to start the profile service
 async function main() {
   try {
 
-
-    // connect to the mongodb database  
+    // connect to the mongodb database
     await mongoose.connect(
       "mongodb://root:root@mongodb:27017/mydb?authSource=admin"
     );
-    
-    // logs that mongodb is connected
-    console.log(
-      "[Profile Service] MongoDB connected"
-    );
 
+    console.log("[Profile Service] MongoDB connected");
 
     await consumer.connect();
 
-    // logs that kafka is connected
-    console.log(
-      "[Profile Service] Kafka connected"
-    );
+    console.log("[Profile Service] Kafka connected");
 
-    // subscribes to the kafka message queue
+    // subscribes to the kafka topic (CDC events from postgres users table)
     await consumer.subscribe({
       topic: "jpbackend.public.users",
       fromBeginning: true,
     });
 
-    // logs that the profile service is subscribed to the kafka message queue
-    console.log(
-      "[Profile Service] Subscribed to topic"
-    );
-
+    console.log("[Profile Service] Subscribed to topic");
 
     await consumer.run({
       eachMessage: async ({
@@ -58,76 +89,41 @@ async function main() {
         message,
       }) => {
         try {
-          if (!message.value) {
-            return;
-          }
+          if (!message.value) return;
 
-          const raw =
-            message.value.toString();
+          const event = JSON.parse(message.value.toString());
 
-          const event = JSON.parse(raw);
+          // only handle insert (create) operations
+          if (event?.payload?.op !== "c") return;
 
+          const user = event?.payload?.after;
 
-          if (
-            // check if the operation is not create operation
-            event?.payload?.op !== "c"
-          ) {
-            return;
-          }
+          if (!user) return;
 
-          // checks for the user
-          const user =
-            event?.payload?.after;
+          console.log(`[CDC EVENT] User Insert -> ${user.email}`);
 
-          if (!user) {
-            return;
-          }
-
-          // logs the user that was inserted
-          console.log(
-            `[CDC EVENT] User Insert -> ${user.email}`
-          );
-          
           // checks if the profile already exists
-          const existing =
-            await Profile.findById({
-              userId: user.id,
-            });
+          const existing = await Profile.findOne({ userId: user.id });
 
           if (existing) {
-            console.log(
-              `[SKIP] Profile already exists for user ${user.id}`
-            );
-
+            console.log(`[SKIP] Profile already exists for user ${user.id}`);
             return;
           }
 
-          // create the profile  
+          // create the profile
           await Profile.create({
             userId: user.id,
             email: user.email,
           });
 
-          // logs the profile that was created
-          console.log(
-            `[SUCCESS] Profile created for user ${user.id}`
-          );
+          console.log(`[SUCCESS] Profile created for user ${user.id}`);
         } catch (err) {
-          console.error(
-            "[ERROR] Failed to process message"
-          );
-
-          console.error(err);
+          console.error("[ERROR] Failed to process message", err);
         }
       },
     });
   } catch (err) {
-    console.error(
-      "[FATAL] Profile service startup failed"
-    );
-
-    console.error(err);
-
+    console.error("[FATAL] Profile service startup failed", err);
     process.exit(1);
   }
 }
@@ -135,13 +131,8 @@ async function main() {
 main();
 
 process.on("SIGINT", async () => {
-  console.log(
-    "\n[Profile Service] Shutting down..."
-  );
-
+  console.log("\n[Profile Service] Shutting down...");
   await consumer.disconnect();
-
   await mongoose.disconnect();
-
   process.exit(0);
 });

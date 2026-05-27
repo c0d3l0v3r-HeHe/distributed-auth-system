@@ -117,6 +117,8 @@ services:
     build:
       context: ./services/profile-service
     container_name: profile-service
+    ports:
+      - "25002:25002"
 
     depends_on:
       - kafka
