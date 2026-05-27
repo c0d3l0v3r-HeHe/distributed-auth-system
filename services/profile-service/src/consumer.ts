@@ -1,60 +1,32 @@
 import mongoose from "mongoose";
 import { Kafka } from "kafkajs";
+import Profile from "../schemas/UserProfile.schema";
 
 
+// creates the kafka client instance 
 const kafka = new Kafka({
   clientId: "profile-service",
   brokers: ["kafka:9092"],
 });
 
+
+// creates the subscriber to the kafka message queue
 const consumer = kafka.consumer({
   groupId: "profile-group",
 });
 
 
-const profileSchema = new mongoose.Schema(
-  {
-    userId: {
-      type: Number,
-      required: true,
-      unique: true,
-    },
-
-    email: {
-      type: String,
-      required: true,
-    },
-
-    bio: {
-      type: String,
-      default: "",
-    },
-
-    avatar: {
-      type: String,
-      default: "",
-    },
-  },
-  {
-    timestamps: true,
-  }
-);
-
-const Profile = mongoose.model(
-  "Profile",
-  profileSchema
-);
-
-
-
+// async function to start the profile service 
 async function main() {
   try {
 
 
+    // connect to the mongodb database  
     await mongoose.connect(
       "mongodb://root:root@mongodb:27017/mydb?authSource=admin"
     );
-
+    
+    // logs that mongodb is connected
     console.log(
       "[Profile Service] MongoDB connected"
     );
@@ -62,15 +34,18 @@ async function main() {
 
     await consumer.connect();
 
+    // logs that kafka is connected
     console.log(
       "[Profile Service] Kafka connected"
     );
 
+    // subscribes to the kafka message queue
     await consumer.subscribe({
       topic: "jpbackend.public.users",
       fromBeginning: true,
     });
 
+    // logs that the profile service is subscribed to the kafka message queue
     console.log(
       "[Profile Service] Subscribed to topic"
     );
@@ -78,8 +53,8 @@ async function main() {
 
     await consumer.run({
       eachMessage: async ({
-        topic,
-        partition,
+        topic: _topic,
+        partition: _partition,
         message,
       }) => {
         try {
@@ -94,11 +69,13 @@ async function main() {
 
 
           if (
+            // check if the operation is not create operation
             event?.payload?.op !== "c"
           ) {
             return;
           }
 
+          // checks for the user
           const user =
             event?.payload?.after;
 
@@ -106,12 +83,14 @@ async function main() {
             return;
           }
 
+          // logs the user that was inserted
           console.log(
             `[CDC EVENT] User Insert -> ${user.email}`
           );
-
+          
+          // checks if the profile already exists
           const existing =
-            await Profile.findOne({
+            await Profile.findById({
               userId: user.id,
             });
 
@@ -123,12 +102,13 @@ async function main() {
             return;
           }
 
-    
+          // create the profile  
           await Profile.create({
             userId: user.id,
             email: user.email,
           });
 
+          // logs the profile that was created
           console.log(
             `[SUCCESS] Profile created for user ${user.id}`
           );
