@@ -9,6 +9,9 @@ import { textSummary } from "https://jslib.k6.io/k6-summary/0.0.1/index.js";
 const AUTH    = "http://localhost:25000/api/auth";
 const PROFILE = "http://localhost:25002";
 
+// Unique per run — prevents 409 conflicts on re-runs
+const RUN_ID  = Date.now();
+
 // ─── Custom metrics ───────────────────────────────────────────────────────────
 
 const signupErrors        = new Counter("signup_errors");
@@ -47,7 +50,7 @@ export const options = {
 
 export default function () {
   // Unique email per VU + iteration — avoids 409 conflicts across VUs
-  const email    = `load_${__VU}_${__ITER}@test.com`;
+  const email    = `load_${RUN_ID}_${__VU}_${__ITER}@test.com`;
   const password = "LoadTest123!";
 
   // 1. Signup
@@ -69,12 +72,12 @@ export default function () {
   }
 
   // 2. Measure CDC replication lag
-  //    Poll the profile service until the profile shows up (max 10 attempts × 1s = 10s)
+  //    Poll every 100ms (max 100 attempts = 10s window) for sub-second precision
   const signupAt = Date.now();
   let   profileFound = false;
 
-  for (let i = 0; i < 10; i++) {
-    sleep(1);
+  for (let i = 0; i < 100; i++) {
+    sleep(0.1);
     const profileRes = http.get(`${PROFILE}/profile/${encodeURIComponent(email)}`);
     if (profileRes.status === 200) {
       replicationLag.add(Date.now() - signupAt);
