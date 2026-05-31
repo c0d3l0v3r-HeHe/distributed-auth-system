@@ -6,7 +6,7 @@ import { textSummary } from "https://jslib.k6.io/k6-summary/0.0.1/index.js";
 
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
-const AUTH    = "http://localhost:25000/api/auth";
+const AUTH = "http://localhost:8080/api/auth";
 const PROFILE = "http://localhost:25002";
 
 // Unique per run — prevents 409 conflicts on re-runs
@@ -77,7 +77,7 @@ export default function () {
   let   profileFound = false;
 
   for (let i = 0; i < 100; i++) {
-    sleep(0.1);
+    sleep(1);
     const profileRes = http.get(`${PROFILE}/profile/${encodeURIComponent(email)}`);
     if (profileRes.status === 200) {
       replicationLag.add(Date.now() - signupAt);

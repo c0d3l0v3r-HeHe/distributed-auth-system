@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 
-const BASE = "http://localhost:25000/api/auth";
+const BASE = "http://localhost:8080/api/auth";
 
 const email = `testuser_${Date.now()}@example.com`;
 const password = "Password123!";
