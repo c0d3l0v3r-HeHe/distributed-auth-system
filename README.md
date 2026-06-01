@@ -118,6 +118,46 @@ Contributions are welcome. If you would like to add additional APIs, features, o
 - **Docker Compose** — Single-command spin-up of the full stack: Postgres, Redis, MongoDB, Kafka, Debezium, auth-service, profile-service, Nginx, Prometheus, and Grafana.
 
 
+## 🗺️ Architecture
+
+The diagrams below show the data flow for each core operation. They were drawn to capture how the pieces actually fit together — not as a spec, but as a running record of the current design.
+
+---
+
+### Signup
+
+![Signup Data Flow](diagrams/signup-architecture-diagram.png)
+
+When a user signs up, the auth service hashes the password and writes the credentials to PostgreSQL. On a successful transaction commit, Debezium picks up the WAL event and publishes it to Kafka. The profile service consumes that event and creates the user's MongoDB document — no direct write from the auth service to MongoDB. Tokens (a short-lived JWT access token and a 64-byte opaque refresh token) are generated and returned to the frontend; the refresh token is stored in Redis.
+
+---
+
+### Login & Token Refresh
+
+![Login Data Flow](diagrams/login-architecture-diagram.png)
+
+**Login:** the submitted password is compared against the stored bcrypt hash. On a match, a new access/refresh token pair is issued and the refresh token is stored in Redis.
+
+**Token refresh:** when the access token expires, the frontend sends the refresh token. The service validates it against Redis, issues a fresh token pair, and atomically revokes the old one — preventing replay attacks. Any security change (password update, etc.) also invalidates all existing refresh tokens.
+
+---
+
+### Logout
+
+![Logout Data Flow](diagrams/logout-architecture-diagram.png)
+
+On logout, both the access and refresh tokens are added to a Redis blacklist and the browser cookies are cleared via a `Set-Cookie: Max-Age=0` header. Blacklisted tokens are rejected by middleware on any subsequent request, so the session is dead immediately even if someone still holds the tokens.
+
+---
+
+### Password Reset
+
+![Reset Password Data Flow](diagrams/reset-architecture-diagram.png)
+
+The user submits their email; the service generates a short-lived temporary token (15-minute TTL in Redis) and emails a reset link with the token in the query string. When the user submits a new password, the service hashes it, updates PostgreSQL, removes the temp token from Redis, and invalidates all existing sessions across devices by deleting every refresh token tied to that account. The MongoDB profile document is not touched — it holds no password data.
+
+---
+
 ## 🧪 Experiments & Results
 
 All load tests use k6 with the same multi-stage profile: ramp 100 → 500 → 1 000 VUs, hold peak for 30 s, ramp down. Every VU runs the full auth lifecycle — **signup → CDC profile poll → login → token refresh → logout** — and records both HTTP performance and CDC replication lag.
